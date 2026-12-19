@@ -1,0 +1,38 @@
+{
+  "name": "dbtool",
+  "version": "0.1.0",
+  "description": "Schema DSL to PostgreSQL, SQLite and MySQL DDL plus a standalone ER diagram SVG - zero dependencies.",
+  "type": "module",
+  "bin": {
+    "dbtool": "src/cli.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/cli.ts"
+  },
+  "keywords": [
+    "sql",
+    "ddl",
+    "er-diagram",
+    "dbml",
+    "dbdiagram",
+    "schema",
+    "postgres",
+    "sqlite",
+    "mysql"
+  ],
+  "author": "Shivang Jindal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shivang-jindal/dbtool.git"
+  }
+}
