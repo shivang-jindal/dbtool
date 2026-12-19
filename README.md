@@ -6,9 +6,12 @@ One readable schema file in, PostgreSQL / SQLite / MySQL DDL and a standalone ER
 dbtool shop.dsl --sql postgres --out schema.sql
 dbtool shop.dsl --svg er.svg --theme dark
 dbtool check shop.dsl
+cat shop.dsl | dbtool - --sql sqlite
 ```
 
 Requires Node 24 or newer (the CLI is TypeScript run directly by Node's type stripping).
+
+Pass `-` as the schema file to read the DSL from stdin.
 
 ## Install
 
@@ -45,13 +48,14 @@ table users {
 - A column is `name [type] [modifiers...]`:
   - `pk` - primary key. A column with no type and `pk` becomes `INTEGER`.
   - `unique`, `not null`
-  - `default <value>` - a number, a quoted string, a bare word (`now`, `true`, `null`) or a no-argument call (`gen_random_uuid()`).
-  - `-> table.column` - a foreign key. With no explicit type, the column copies the referenced column's type (transitively).
+  - `default <value>` - an integer or decimal number, a quoted string, a bare word (`now`, `true`, `null`) or a no-argument call (`gen_random_uuid()`).
+  - `-> table.column` - a foreign key. With no explicit type, the column copies the referenced column's type (transitively); this wins over the `INTEGER` fallback when the column is also `pk`.
 - `index [name] (a, b)` and `unique index [name] (a, b)` - indexes; unnamed ones are called `ix_<table>_<columns>`.
 - Table options:
   - `option comment = "..."` - a table comment.
   - `option if_not_exists;` - emit `CREATE TABLE IF NOT EXISTS`.
 - Strings use single or double quotes with `\"`, `\'` and `\\` escapes. Identifiers may contain unicode letters.
+- Type parameters (`varchar(120)`, `decimal(10, 2)`) must be non-negative integers; decimal literals are allowed in `default` values.
 
 Multiple primary key columns become a composite `PRIMARY KEY (...)` table constraint.
 
@@ -64,6 +68,7 @@ Multiple primary key columns become a composite `PRIMARY KEY (...)` table constr
 - Foreign keys are emitted as `ALTER TABLE ... ADD CONSTRAINT` after all `CREATE TABLE` statements - except in SQLite, which cannot add constraints with `ALTER TABLE`, so its foreign keys are inline in the column definitions.
 - `default now` becomes `now()` in PostgreSQL and `CURRENT_TIMESTAMP` in MySQL and SQLite.
 - Table comments become `COMMENT ON TABLE` (PostgreSQL), an inline `COMMENT='...'` (MySQL) or a `--` line (SQLite).
+- String literals escape single quotes everywhere and backslashes in MySQL, where backslash is an escape character by default.
 
 ## ER diagram
 
@@ -78,8 +83,15 @@ The SVG is self-contained - no external fonts or assets - and accessible: `role=
 - duplicate table and column names (case-insensitive),
 - foreign keys that point at a missing table or column,
 - indexes on missing columns,
+- duplicate index names,
 - empty tables,
 - reserved words used as table, column or index names (a word is flagged if PostgreSQL, MySQL or SQLite reserves it).
+
+Pass `--json` for a machine-readable report (`file`, `ok`, `tables`, `columns` and `findings`), useful in CI:
+
+```sh
+dbtool check shop.dsl --json
+```
 
 Exit codes: `0` success, `1` findings or an invalid schema, `2` usage error.
 

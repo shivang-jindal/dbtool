@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { main } from "../src/cli.ts";
 import type { CliIo } from "../src/cli.ts";
+
+const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
 interface Captured {
   out: string;
@@ -27,7 +30,7 @@ const BROKEN = fileURLToPath(new URL("./fixtures/broken.dsl", import.meta.url));
 test("--help exits 0 and documents every flag", () => {
   const result = run(["--help"]);
   assert.equal(result.code, 0);
-  for (const flag of ["--sql", "--out", "--svg", "--theme", "--version", "check"]) {
+  for (const flag of ["--sql", "--out", "--svg", "--theme", "--json", "--version", "check"]) {
     assert.ok(result.out.includes(flag), `help should mention ${flag}`);
   }
 });
@@ -62,10 +65,34 @@ test("a missing schema file exits 1 with a clear message", () => {
   assert.match(result.err, /cannot read .*no such file/);
 });
 
+test("reads a schema from stdin with -", () => {
+  const result = spawnSync(process.execPath, [CLI, "-", "--sql", "postgres"], {
+    encoding: "utf8",
+    input: "table t { id pk; }",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /CREATE TABLE "t"/);
+});
+
 test("check reports a valid schema", () => {
   const result = run(["check", SHOP]);
   assert.equal(result.code, 0);
   assert.match(result.out, /OK \(3 tables, 10 columns\)/);
+});
+
+test("check --json reports structured findings", () => {
+  const ok = run(["check", SHOP, "--json"]);
+  assert.equal(ok.code, 0);
+  const clean = JSON.parse(ok.out) as { ok: boolean; tables: number; findings: unknown[] };
+  assert.equal(clean.ok, true);
+  assert.equal(clean.tables, 3);
+  assert.deepEqual(clean.findings, []);
+
+  const bad = run(["check", BROKEN, "--json"]);
+  assert.equal(bad.code, 1);
+  const broken = JSON.parse(bad.out) as { ok: boolean; findings: Array<{ kind: string }> };
+  assert.equal(broken.ok, false);
+  assert.ok(broken.findings.some((finding) => finding.kind === "duplicate-table"));
 });
 
 test("check reports findings and exits 1", () => {
@@ -106,4 +133,10 @@ test("--theme without --svg is a usage error", () => {
   const result = run([SHOP, "--sql", "postgres", "--theme", "dark"]);
   assert.equal(result.code, 2);
   assert.match(result.err, /--theme requires --svg/);
+});
+
+test("--json is only accepted with check", () => {
+  const result = run([SHOP, "--sql", "postgres", "--json"]);
+  assert.equal(result.code, 2);
+  assert.match(result.err, /--json requires check/);
 });

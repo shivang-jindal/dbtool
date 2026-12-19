@@ -23,9 +23,9 @@ const defaultIo: CliIo = {
 const USAGE = `dbtool - schema DSL to SQL and ER diagrams
 
 Usage:
-  dbtool <schema.dsl> --sql <postgres|sqlite|mysql> [--out <schema.sql>]
-  dbtool <schema.dsl> --svg <er.svg> [--theme <light|dark>]
-  dbtool check <schema.dsl>
+  dbtool <schema.dsl|-> --sql <postgres|sqlite|mysql> [--out <schema.sql>]
+  dbtool <schema.dsl|-> --svg <er.svg> [--theme <light|dark>]
+  dbtool check <schema.dsl|-> [--json]
 
 Commands:
   check                    Validate a schema: duplicates, dangling references, reserved words
@@ -35,6 +35,7 @@ Options:
   --out <file>             Write SQL to a file instead of stdout ("-" prints to stdout)
   --svg <file>             Write a standalone ER diagram SVG ("-" prints to stdout)
   --theme <light|dark>     ER diagram palette (default: light)
+  --json                   With check: print findings as JSON
   -h, --help               Show this help
   --version                Show the version
 `;
@@ -47,12 +48,22 @@ interface ParsedArgs {
   svg: string | null;
   theme: Theme;
   themeGiven: boolean;
+  json: boolean;
 }
 
 class UsageError extends Error {}
 
 function parseArgs(argv: string[]): ParsedArgs | "help" | "version" {
-  const options: ParsedArgs = { command: "generate", file: null, sql: null, out: null, svg: null, theme: "light", themeGiven: false };
+  const options: ParsedArgs = {
+    command: "generate",
+    file: null,
+    sql: null,
+    out: null,
+    svg: null,
+    theme: "light",
+    themeGiven: false,
+    json: false,
+  };
   const positionals: string[] = [];
   let index = 0;
   while (index < argv.length) {
@@ -82,6 +93,9 @@ function parseArgs(argv: string[]): ParsedArgs | "help" | "version" {
       if (options.themeGiven) throw new UsageError("--theme given more than once");
       options.theme = value;
       options.themeGiven = true;
+    } else if (arg === "--json") {
+      if (options.json) throw new UsageError("--json given more than once");
+      options.json = true;
     } else if (arg.startsWith("-") && arg !== "-") {
       throw new UsageError(`unknown option '${arg}'`);
     } else {
@@ -131,20 +145,21 @@ function writeOutput(target: string | null, content: string, io: CliIo, what: st
 }
 
 function loadSchema(file: string, io: CliIo): ResolvedSchema | number {
+  const label = file === "-" ? "(stdin)" : file;
   let source: string;
   try {
-    source = readFileSync(file, "utf8");
+    source = readFileSync(file === "-" ? 0 : file, "utf8");
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     const reason = code === "ENOENT" ? "no such file" : (error as Error).message;
-    io.err(`dbtool: cannot read '${file}': ${reason}\n`);
+    io.err(`dbtool: cannot read '${label}': ${reason}\n`);
     return 1;
   }
   try {
     return resolveSchema(parseSchema(source.replace(/^\uFEFF/, "")));
   } catch (error) {
     if (error instanceof DslError) {
-      io.err(`${file}:${error.line}:${error.col}: error: ${error.message}\n`);
+      io.err(`${label}:${error.line}:${error.col}: error: ${error.message}\n`);
       return 1;
     }
     throw error;
@@ -178,6 +193,10 @@ export function main(argv: string[], io: CliIo = defaultIo): number {
       return 2;
     }
   } else {
+    if (options.json) {
+      io.err("dbtool: --json requires check\n");
+      return 2;
+    }
     if (options.themeGiven && options.svg === null) {
       io.err("dbtool: --theme requires --svg\n");
       return 2;
@@ -205,15 +224,32 @@ export function main(argv: string[], io: CliIo = defaultIo): number {
   const loaded = loadSchema(options.file, io);
   if (typeof loaded === "number") return loaded;
   const schema = loaded;
+  const fileLabel = options.file === "-" ? "(stdin)" : options.file;
 
   if (options.command === "check") {
     const findings = validateSchema(schema);
+    const columns = schema.tables.reduce((sum, table) => sum + table.columns.length, 0);
+    if (options.json) {
+      io.out(
+        `${JSON.stringify(
+          {
+            file: fileLabel,
+            ok: findings.length === 0,
+            tables: schema.tables.length,
+            columns,
+            findings,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      return findings.length > 0 ? 1 : 0;
+    }
     if (findings.length > 0) {
-      for (const finding of findings) io.out(formatFinding(options.file, finding));
+      for (const finding of findings) io.out(formatFinding(fileLabel, finding));
       return 1;
     }
-    const columns = schema.tables.reduce((sum, table) => sum + table.columns.length, 0);
-    io.out(`${options.file}: OK (${schema.tables.length} tables, ${columns} columns)\n`);
+    io.out(`${fileLabel}: OK (${schema.tables.length} tables, ${columns} columns)\n`);
     return 0;
   }
 
@@ -221,8 +257,8 @@ export function main(argv: string[], io: CliIo = defaultIo): number {
   // problems block generation; `check` reports the reserved ones too.
   const blocking = validateSchema(schema).filter((finding) => finding.kind !== "reserved-identifier");
   if (blocking.length > 0) {
-    for (const finding of blocking) io.err(formatFinding(options.file, finding));
-    io.err(`dbtool: schema has ${blocking.length} problem${blocking.length === 1 ? "" : "s"}; run 'dbtool check ${options.file}' for all findings\n`);
+    for (const finding of blocking) io.err(formatFinding(fileLabel, finding));
+    io.err(`dbtool: schema has ${blocking.length} problem${blocking.length === 1 ? "" : "s"}; run 'dbtool check ${fileLabel}' for all findings\n`);
     return 1;
   }
 
