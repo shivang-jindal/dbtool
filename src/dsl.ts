@@ -165,6 +165,18 @@ function tokenize(source: string): Token[] {
         value += source[index];
         advance();
       }
+      if (
+        source[index] === "." &&
+        (source[index + 1] as string | undefined) >= "0" &&
+        (source[index + 1] as string | undefined) <= "9"
+      ) {
+        value += ".";
+        advance();
+        while (index < length && (source[index] as string) >= "0" && (source[index] as string) <= "9") {
+          value += source[index];
+          advance();
+        }
+      }
       tokens.push({ type: "number", value, line: startLine, col: startCol });
       continue;
     }
@@ -347,8 +359,12 @@ class Parser {
   private parseTypeParam(): number {
     const token = this.peek();
     if (token.type !== "number") this.fail(`expected a type parameter but found ${describeToken(token)}`);
+    const value = Number(token.value);
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new DslError(`type parameter must be a non-negative integer, got ${token.value}`, token.line, token.col);
+    }
     this.next();
-    return Number(token.value);
+    return value;
   }
 
   private parseIndex(unique: boolean): IndexAst {

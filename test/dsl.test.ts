@@ -86,6 +86,15 @@ test("unescapes quotes and backslashes in strings", () => {
   assert.deepEqual(ast.tables[0]!.columns[1]!.defaultValue, { kind: "string", value: "it's" });
 });
 
+test("parses decimal defaults but rejects fractional type parameters", () => {
+  const ast = parseSchema(`table t { id pk; price decimal(10,2) default 1.5; }`);
+  assert.deepEqual(ast.tables[0]!.columns[1]!.defaultValue, { kind: "number", value: 1.5 });
+  assert.throws(
+    () => parseSchema("table t { id pk; code varchar(10.5); }"),
+    (error: unknown) => error instanceof DslError && /type parameter/.test(error.message),
+  );
+});
+
 test("parses default values: negative numbers, calls and identifiers", () => {
   const ast = parseSchema(`table t {
     a int default -1;
