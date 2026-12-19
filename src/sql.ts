@@ -17,8 +17,11 @@ export function quoteIdent(name: string, dialect: Dialect): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
-function escapeSqlString(value: string): string {
-  return value.replaceAll("'", "''");
+function escapeSqlString(value: string, dialect: Dialect): string {
+  const quoted = value.replaceAll("'", "''");
+  // MySQL treats backslash as an escape character by default, so a literal
+  // backslash (especially before the closing quote) must be doubled.
+  return dialect === "mysql" ? quoted.replaceAll("\\", "\\\\") : quoted;
 }
 
 function mapType(type: ResolvedColumn["type"], dialect: Dialect): string {
@@ -81,7 +84,7 @@ function mapType(type: ResolvedColumn["type"], dialect: Dialect): string {
 function renderDefault(value: Value, dialect: Dialect): string {
   switch (value.kind) {
     case "string":
-      return `'${escapeSqlString(value.value)}'`;
+      return `'${escapeSqlString(value.value, dialect)}'`;
     case "number":
       return String(value.value);
     case "ident": {
@@ -119,7 +122,7 @@ function renderTable(table: ResolvedTable, dialect: Dialect): string {
   const prefix = table.ifNotExists ? "CREATE TABLE IF NOT EXISTS" : "CREATE TABLE";
   let statement = `${prefix} ${quoteIdent(table.name, dialect)} (\n${lines.join(",\n")}\n)`;
   if (dialect === "mysql" && table.comment !== null) {
-    statement += ` COMMENT='${escapeSqlString(table.comment)}'`;
+    statement += ` COMMENT='${escapeSqlString(table.comment, dialect)}'`;
   }
   statement += ";";
   if (dialect === "sqlite" && table.comment !== null) {
@@ -164,7 +167,10 @@ function renderComments(schema: ResolvedSchema, dialect: Dialect): string[] {
   if (dialect !== "postgres") return [];
   return schema.tables
     .filter((table) => table.comment !== null)
-    .map((table) => `COMMENT ON TABLE ${quoteIdent(table.name, dialect)} IS '${escapeSqlString(table.comment as string)}';`);
+    .map(
+      (table) =>
+        `COMMENT ON TABLE ${quoteIdent(table.name, dialect)} IS '${escapeSqlString(table.comment as string, dialect)}';`,
+    );
 }
 
 export function generateSql(schema: ResolvedSchema, dialect: Dialect): string {

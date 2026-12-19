@@ -68,6 +68,11 @@ test("string defaults are quoted and escaped", () => {
   assert.match(output, /DEFAULT 'O''Brien'/);
 });
 
+test("mysql string literals escape backslashes", () => {
+  const output = sql(String.raw`table t { id pk; path varchar(20) default "C:\temp\\"; }`, "mysql");
+  assert.match(output, /DEFAULT 'C:\\\\temp\\\\'/);
+});
+
 test("sqlite: now maps to CURRENT_TIMESTAMP", () => {
   const output = sql(`table t { id pk; created_at timestamp default now; }`, "sqlite");
   assert.match(output, /DEFAULT CURRENT_TIMESTAMP/);
