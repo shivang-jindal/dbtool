@@ -23,6 +23,14 @@ test("infers integer for pk columns and follows references transitively", () => 
   assert.deepEqual(schema.tables[2]!.columns[0]!.type, { base: "integer", params: [] });
 });
 
+test("a primary key that is also a foreign key copies the referenced type", () => {
+  const schema = resolved(`
+    table orgs { id bigint pk; }
+    table users { org_id pk -> orgs.id; }
+  `);
+  assert.deepEqual(schema.tables[1]!.columns[0]!.type, { base: "bigint", params: [] });
+});
+
 test("copies type parameters when inferring from a referenced column", () => {
   const schema = resolved(`
     table orgs { code varchar(12) unique; }
@@ -91,6 +99,14 @@ test("flags a reference to a missing column", () => {
 test("flags an index on a missing column", () => {
   const findings = validateSchema(resolved("table t { id pk; index (missing); }"));
   assert.deepEqual(kinds(findings), ["unknown-index-column"]);
+});
+
+test("flags duplicate index names across tables", () => {
+  const findings = validateSchema(
+    resolved("table a { id pk; index idx_id (id); } table b { id pk; index idx_id (id); }"),
+  );
+  assert.deepEqual(kinds(findings), ["duplicate-index"]);
+  assert.match(findings[0]!.message, /idx_id/);
 });
 
 test("flags reserved words used as identifiers", () => {

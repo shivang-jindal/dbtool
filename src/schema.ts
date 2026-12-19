@@ -43,6 +43,7 @@ export type FindingKind =
   | "unknown-fk-table"
   | "unknown-fk-column"
   | "unknown-index-column"
+  | "duplicate-index"
   | "reserved-identifier";
 
 export interface Finding {
@@ -122,17 +123,18 @@ export function resolveSchema(ast: SchemaAst): ResolvedSchema {
     progress = false;
     for (const { column } of unresolved) {
       if (column.type !== null) continue;
+      const reference = column.references;
+      if (reference) {
+        const targetTable = lookup.get(reference.table.toLowerCase());
+        const targetColumn = targetTable?.columns.find((candidate) => candidate.name.toLowerCase() === reference.column.toLowerCase());
+        if (targetColumn?.type) {
+          column.type = { base: targetColumn.type.base, params: [...targetColumn.type.params] };
+          progress = true;
+          continue;
+        }
+      }
       if (column.pk) {
         column.type = { base: "integer", params: [] };
-        progress = true;
-        continue;
-      }
-      const reference = column.references;
-      if (!reference) continue;
-      const targetTable = lookup.get(reference.table.toLowerCase());
-      const targetColumn = targetTable?.columns.find((candidate) => candidate.name.toLowerCase() === reference.column.toLowerCase());
-      if (targetColumn?.type) {
-        column.type = { base: targetColumn.type.base, params: [...targetColumn.type.params] };
         progress = true;
       }
     }
@@ -193,6 +195,7 @@ export function validateSchema(schema: ResolvedSchema): Finding[] {
     }
   }
 
+  const indexNames = new Map<string, { table: string }>();
   for (const table of schema.tables) {
     if (isReservedWord(table.name)) {
       add("reserved-identifier", `reserved word '${table.name}' used as a table name`, table.pos);
@@ -225,6 +228,17 @@ export function validateSchema(schema: ResolvedSchema): Finding[] {
     }
 
     for (const index of table.indexes) {
+      const indexKey = index.name.toLowerCase();
+      const previous = indexNames.get(indexKey);
+      if (previous) {
+        add(
+          "duplicate-index",
+          `duplicate index name '${index.name}' (already used on table '${previous.table}')`,
+          index.pos,
+        );
+      } else {
+        indexNames.set(indexKey, { table: table.name });
+      }
       if (isReservedWord(index.name)) {
         add("reserved-identifier", `reserved word '${index.name}' used as an index name`, index.pos);
       }
