@@ -5,6 +5,7 @@ One readable schema file in, PostgreSQL / SQLite / MySQL DDL and a standalone ER
 ```sh
 dbtool shop.dsl --sql postgres --out schema.sql
 dbtool shop.dsl --svg er.svg --theme dark
+dbtool shop.dsl --mermaid er.mmd
 dbtool check shop.dsl
 cat shop.dsl | dbtool - --sql sqlite
 ```
@@ -75,6 +76,27 @@ Multiple primary key columns become a composite `PRIMARY KEY (...)` table constr
 `--svg <file>` writes a standalone SVG (`-` for stdout) with a box per table, one row per column with `PK`/`FK` badges, and a line from each referencing table to its target (self references are drawn as a loop). `--theme light|dark` picks the palette (default light).
 
 The SVG is self-contained - no external fonts or assets - and accessible: `role="img"`, `aria-labelledby`, a `<title>` and a `<desc>` describing the tables and relationships, plus a `<title>` per table.
+
+## Mermaid diagram
+
+`--mermaid <file>` (`-` for stdout) writes a Mermaid `erDiagram` instead, which GitHub, GitLab, docs sites and the Mermaid live editor render directly - handy for a README:
+
+````md
+```mermaid
+erDiagram
+  orgs {
+    int id PK
+  }
+  users {
+    int id PK
+    int org_id FK
+    varchar_255 email UK
+  }
+  orgs ||--|{ users : "org_id"
+```
+````
+
+Types with parameters become safe names (`varchar(255)` → `varchar_255`) and identifiers are sanitized, because Mermaid only accepts word-like names. A reference becomes a `||--o{` relationship: one parent row, zero or more children (`|{` when the FK is `NOT NULL`, `o|` when it is `UNIQUE`).
 
 ## check
 

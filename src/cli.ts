@@ -3,6 +3,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { DslError, parseSchema } from "./dsl.ts";
+import { generateMermaid } from "./mermaid.ts";
 import { resolveSchema, validateSchema } from "./schema.ts";
 import type { Finding, ResolvedSchema } from "./schema.ts";
 import { generateSql, isDialect } from "./sql.ts";
@@ -25,6 +26,7 @@ const USAGE = `dbtool - schema DSL to SQL and ER diagrams
 Usage:
   dbtool <schema.dsl|-> --sql <postgres|sqlite|mysql> [--out <schema.sql>]
   dbtool <schema.dsl|-> --svg <er.svg> [--theme <light|dark>]
+  dbtool <schema.dsl|-> --mermaid <er.mmd>
   dbtool check <schema.dsl|-> [--json]
 
 Commands:
@@ -34,6 +36,7 @@ Options:
   --sql <dialect>          Emit CREATE TABLE SQL for postgres, sqlite or mysql
   --out <file>             Write SQL to a file instead of stdout ("-" prints to stdout)
   --svg <file>             Write a standalone ER diagram SVG ("-" prints to stdout)
+  --mermaid <file>         Write a Mermaid erDiagram ("-" prints to stdout)
   --theme <light|dark>     ER diagram palette (default: light)
   --json                   With check: print findings as JSON
   -h, --help               Show this help
@@ -46,6 +49,7 @@ interface ParsedArgs {
   sql: Dialect | null;
   out: string | null;
   svg: string | null;
+  mermaid: string | null;
   theme: Theme;
   themeGiven: boolean;
   json: boolean;
@@ -60,6 +64,7 @@ function parseArgs(argv: string[]): ParsedArgs | "help" | "version" {
     sql: null,
     out: null,
     svg: null,
+    mermaid: null,
     theme: "light",
     themeGiven: false,
     json: false,
@@ -87,6 +92,9 @@ function parseArgs(argv: string[]): ParsedArgs | "help" | "version" {
     } else if (arg === "--svg") {
       if (options.svg !== null) throw new UsageError("--svg given more than once");
       options.svg = takeValue("--svg");
+    } else if (arg === "--mermaid") {
+      if (options.mermaid !== null) throw new UsageError("--mermaid given more than once");
+      options.mermaid = takeValue("--mermaid");
     } else if (arg === "--theme") {
       const value = takeValue("--theme");
       if (!isTheme(value)) throw new UsageError(`unknown theme '${value}' (expected light or dark)`);
@@ -188,8 +196,8 @@ export function main(argv: string[], io: CliIo = defaultIo): number {
   const options = parsed;
 
   if (options.command === "check") {
-    if (options.sql !== null || options.out !== null || options.svg !== null || options.themeGiven) {
-      io.err("dbtool: check does not accept --sql, --out, --svg or --theme\n");
+    if (options.sql !== null || options.out !== null || options.svg !== null || options.mermaid !== null || options.themeGiven) {
+      io.err("dbtool: check does not accept --sql, --out, --svg, --mermaid or --theme\n");
       return 2;
     }
   } else {
@@ -205,13 +213,14 @@ export function main(argv: string[], io: CliIo = defaultIo): number {
       io.err("dbtool: --out requires --sql\n");
       return 2;
     }
-    if (options.sql === null && options.svg === null) {
-      io.err("dbtool: nothing to generate: pass --sql <dialect> and/or --svg <file>\n");
+    if (options.sql === null && options.svg === null && options.mermaid === null) {
+      io.err("dbtool: nothing to generate: pass --sql <dialect>, --svg <file> and/or --mermaid <file>\n");
       return 2;
     }
     const sqlToStdout = options.sql !== null && (options.out === null || options.out === "-");
-    if (sqlToStdout && options.svg === "-") {
-      io.err("dbtool: SQL and the ER diagram cannot both be written to stdout; give one of them a file\n");
+    const toStdout = [sqlToStdout, options.svg === "-", options.mermaid === "-"].filter(Boolean).length;
+    if (toStdout > 1) {
+      io.err("dbtool: only one output can go to stdout; give the others a file\n");
       return 2;
     }
   }
@@ -268,6 +277,9 @@ export function main(argv: string[], io: CliIo = defaultIo): number {
   }
   if (options.svg !== null) {
     code = Math.max(code, writeOutput(options.svg, renderErSvg(schema, { theme: options.theme }), io, "ER diagram"));
+  }
+  if (options.mermaid !== null) {
+    code = Math.max(code, writeOutput(options.mermaid, generateMermaid(schema), io, "Mermaid diagram"));
   }
   return code;
 }

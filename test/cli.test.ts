@@ -126,7 +126,7 @@ test("prints SQL to stdout when --out is omitted", () => {
 test("refuses to send SQL and the ER diagram both to stdout", () => {
   const result = run([SHOP, "--sql", "postgres", "--svg", "-"]);
   assert.equal(result.code, 2);
-  assert.match(result.err, /both/);
+  assert.match(result.err, /only one output can go to stdout/);
 });
 
 test("--theme without --svg is a usage error", () => {
